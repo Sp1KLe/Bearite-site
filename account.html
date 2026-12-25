@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Аккаунт Bearite</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Golos+Text:wght@400;500;600&family=Baloo+2:wght@800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Golos+Text:wght@400;500;600&display=swap">
 <style>
 :root { color-scheme: dark; --bg:#15100D; --panel:#201611; --panel-2:#2A1F18; --line:#3A2C23; --cream:#F4E3CB; --muted:#BBA28B; --tan:#CC9A70; --tan-hi:#E2B48A; --ink:#1A110C; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin:0; padding:20px 16px 40px; background:var(--bg); color:var(--cream); font:16px/1.5 "Golos Text",system-ui,sans-serif; }
+#home { width:100%; }
 .wrap { max-width:420px; margin:0 auto; display:grid; gap:14px; }
 a { color:var(--tan-hi); }
 h1 { font:700 24px/1.2 Unbounded,system-ui,sans-serif; margin:8px 0 0; }
@@ -19,17 +20,12 @@ button, .file { min-height:50px; border-radius:14px; border:1px solid var(--line
 button.main { background:var(--tan); border-color:var(--tan); color:var(--ink); }
 button.main:hover { background:var(--tan-hi); }
 button:disabled { opacity:.5; }
-/* Профиль в стиле игры: голубые лучи, белые буквы с обводкой, оранжевая рамка. */
-.profile { border-radius:20px; padding:18px; color:#fff; font-family:"Baloo 2",system-ui,sans-serif; font-weight:800; line-height:1.25;
-  background:repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,.16) 0 10deg, transparent 10deg 20deg), #3a93bc;
-  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; paint-order:stroke fill; -webkit-text-stroke:4px #0e2433; }
-.profile h2 { grid-column:1/-1; margin:0; font-size:36px; }
-.profile h2 small { font-size:15px; color:#ffb23e; margin-left:10px; }
-.profile small { display:block; color:#ddf3ff; font-size:13px; }
-.profile b { display:block; font-size:18px; overflow-wrap:anywhere; margin-bottom:8px; }
-.ava { width:112px; height:112px; margin:0 auto 6px; border-radius:16px; border:6px solid #ffb23e; box-shadow:0 0 0 3px #0e2433; display:grid; place-items:center; font-size:54px; }
-.who { text-align:center; min-width:0; }
-.about { grid-column:1/-1; border:2px solid #fff; border-radius:12px; padding:10px 12px; background:rgba(48,74,92,.45); min-height:90px; overflow-wrap:anywhere; white-space:pre-wrap; }
+.me { display:flex; align-items:center; gap:14px; }
+.ava { width:56px; height:56px; flex:none; border-radius:18px; background:#4A3024; color:var(--cream); display:grid; place-items:center; font:700 24px Unbounded,system-ui,sans-serif; }
+.me b { display:block; font-size:20px; overflow-wrap:anywhere; }
+.info { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.info > div { background:var(--panel-2); border-radius:14px; padding:12px; overflow-wrap:anywhere; white-space:pre-wrap; }
+.info small { display:block; white-space:normal; }
 textarea { width:100%; min-height:80px; padding:12px 14px; border-radius:14px; border:1px solid var(--line); background:var(--panel-2); color:var(--cream); font:inherit; resize:vertical; }
 small, .muted { color:var(--muted); overflow-wrap:anywhere; }
 ul { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
@@ -55,14 +51,12 @@ input[type=file] { display:none; }
   </form>
 
   <div id="home" class="wrap" hidden>
-    <div class="profile">
-      <h2>профиль<small>super bear adventure</small></h2>
-      <div class="who"><div class="ava" id="ava"></div><b id="name"></b></div>
-      <div>
-        <small>почта:</small><b id="mail"></b>
-        <small>аккаунт создан:</small><b id="created"></b>
+    <div class="card">
+      <div class="me"><div class="ava" id="ava"></div><div><b id="name"></b><small id="mail"></small></div></div>
+      <div class="info">
+        <div><small>Аккаунт создан</small><span id="created"></span></div>
+        <div><small>Описание</small><span id="about"></span></div>
       </div>
-      <div class="about"><small>описание</small><span id="about"></span></div>
     </div>
     <form id="nickform" class="card">
       <input id="nick" placeholder="Ник" minlength="2" maxlength="24" required>
@@ -127,10 +121,10 @@ function show() {
   const nick = u.user_metadata?.nick || "";
   const about = u.user_metadata?.about || "";
   $("ava").textContent = nick.slice(0, 1).toUpperCase() || "?";
-  $("name").textContent = nick || "без ника";
+  $("name").textContent = nick || "Без ника";
   $("mail").textContent = u.email;
-  $("created").textContent = (u.created_at || "").slice(0, 10).replaceAll("-", ".");
-  $("about").textContent = about || "пусто...";
+  $("created").textContent = (u.created_at || "").slice(0, 10).split("-").reverse().join(".");
+  $("about").textContent = about || "Пусто";
   $("nick").value = nick;
   $("abouttext").value = about;
 }
