@@ -11,6 +11,23 @@
 [hidden] { display: none !important; }
 body { margin:0; padding:20px 16px 40px; background:var(--bg); color:var(--cream); font:16px/1.5 "Golos Text",system-ui,sans-serif; }
 #home { width:100%; }
+/* Как в лаунчере: профиль | друзья | доска. На узком экране колонки переключаются кнопками. */
+body:has(#home:not([hidden])) main.wrap { max-width:1040px; grid-template-columns:minmax(0,1fr); }
+#home { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); }
+#nav { display:flex; gap:8px; }
+#nav button { flex:1; padding:0 6px; }
+#nav button.on { background:var(--tan); border-color:var(--tan); color:var(--ink); }
+.col { display:none; min-width:0; }
+.col.on { display:grid; }
+.col > .card { grid-template-columns:minmax(0,1fr); align-content:start; }
+#settings { width:100%; }
+#boardcol .posts { min-height:220px; max-height:55vh; align-content:start; }
+#me .info { grid-template-columns:minmax(0,1fr); }
+@media (min-width:760px) {
+  #nav { display:none; }
+  #cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr); gap:12px; }
+  .col { display:grid; }
+}
 .wrap { max-width:420px; margin:0 auto; display:grid; gap:14px; }
 a { color:var(--tan-hi); }
 h1 { font:700 24px/1.2 Unbounded,system-ui,sans-serif; margin:8px 0 0; }
@@ -97,15 +114,43 @@ input[type=file] { display:none; }
     <button value="signup">Регистрация</button>
   </form>
 
-  <div id="home" class="wrap" hidden>
+  <div id="home" hidden>
+    <nav id="nav">
+      <button type="button" data-col="me" class="on">Профиль</button>
+      <button type="button" data-col="friendscol">Друзья</button>
+      <button type="button" data-col="boardcol">Доска</button>
+    </nav>
+    <div id="cols">
+      <section id="me" class="col on">
     <div class="card">
       <div class="me"><div class="ava" id="ava"></div><div><div class="name"><b id="name"></b><div class="badges" id="badges"></div></div><small id="handle"></small></div></div>
-      <label class="file">Сменить аватарку<input type="file" id="avafile" accept="image/*"></label>
       <div class="info">
         <div><small>Аккаунт создан</small><span id="created"></span></div>
         <div><small>Описание</small><span id="about"></span></div>
       </div>
+      <button type="button" id="opts">⚙ Настройки аккаунта</button>
     </div>
+      </section>
+      <section id="friendscol" class="col">
+    <div class="card">
+      <b>Друзья</b>
+      <form id="addfriend" class="row">
+        <input id="fname" placeholder="Юзернейм игрока" autocapitalize="none" required>
+        <button class="main">Найти</button>
+      </form>
+      <ul id="friends"></ul>
+    </div>
+      </section>
+      <section id="boardcol" class="col">
+    <div class="card">
+      <b>Доска</b>
+      <div class="posts" id="board"></div>
+      <form id="boardform" class="row"><input id="btext2" placeholder="Написать" maxlength="300" autocomplete="off"><button class="main">→</button></form>
+    </div>
+      </section>
+    </div>
+    <div id="settings" class="wrap" hidden>
+    <label class="file">Сменить аватарку<input type="file" id="avafile" accept="image/*"></label>
     <form id="nickform" class="card">
       <input id="username" placeholder="Юзернейм (латиница, цифры, _)" maxlength="20" autocapitalize="none" required>
       <input id="nick" placeholder="Ник" minlength="2" maxlength="24" required>
@@ -116,19 +161,6 @@ input[type=file] { display:none; }
       <b>Сохранения в облаке</b>
       <ul id="files"></ul>
       <label class="file">Добавить файл .sba<input type="file" id="upload" accept=".sba"></label>
-    </div>
-    <div class="card">
-      <b>Друзья</b>
-      <form id="addfriend" class="row">
-        <input id="fname" placeholder="Юзернейм игрока" autocapitalize="none" required>
-        <button class="main">Найти</button>
-      </form>
-      <ul id="friends"></ul>
-    </div>
-    <div class="card">
-      <b>Доска</b>
-      <div class="posts" id="board"></div>
-      <form id="boardform" class="row"><input id="btext2" placeholder="Написать" maxlength="300" autocomplete="off"><button class="main">→</button></form>
     </div>
     <label class="card">Удалить аккаунт, если не заходить
       <select id="ttl">
@@ -158,6 +190,7 @@ input[type=file] { display:none; }
     </div>
     <button id="out">Выйти</button>
     <button id="del">Удалить аккаунт</button>
+    </div>
   </div>
 </main>
 <dialog id="badgebox">
@@ -339,6 +372,14 @@ $("nickform").onsubmit = (ev) => {
 };
 
 $("ava").onclick = () => $("avafile").click();
+for (const b of document.querySelectorAll("#nav button")) b.onclick = () => {
+  for (const x of document.querySelectorAll("#nav button")) x.className = x === b ? "on" : "";
+  for (const c of document.querySelectorAll(".col")) c.classList.toggle("on", c.id === b.dataset.col);
+};
+$("opts").onclick = () => {
+  $("settings").hidden = !$("settings").hidden;
+  if (!$("settings").hidden) $("settings").scrollIntoView({ behavior: "smooth" });
+};
 /* Редактор аватарки: двигать пальцем, увеличивать ползунком, поворачивать. */
 let pic = null, pos = { x: 0, y: 0 }, last = null;
 const canvas = $("crop"), ctx = canvas.getContext("2d");
@@ -521,6 +562,7 @@ async function openUser(name) {
   const pals = p.state === "friend" || p.state === "self";
   $("utabs").hidden = p.state !== "friend";
   $("uboard").hidden = !pals;
+  $("upostform").hidden = p.state !== "self";
   $("chat").hidden = true;
   $("tboard").className = "on";
   $("tchat").className = "";
