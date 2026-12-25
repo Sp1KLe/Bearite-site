@@ -49,6 +49,10 @@ dialog::backdrop { background:rgba(0,0,0,.7); }
 dialog > * + * { margin-top:10px; }
 dialog button { width:100%; }
 select { width:100%; min-height:50px; padding:0 14px; border-radius:14px; border:1px solid var(--line); background:var(--panel-2); color:var(--cream); font:inherit; }
+#blist li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; border-top:1px solid var(--line); padding-top:10px; }
+#blist li div { display:flex; align-items:center; gap:8px; }
+#blist img { width:28px; height:28px; object-fit:contain; display:block; }
+#blist button { min-height:38px; padding:0 12px; font-size:14px; }
 #users li { display:grid; justify-content:stretch; gap:8px; border-top:1px solid var(--line); padding-top:10px; }
 #users div { display:flex; flex-wrap:wrap; gap:6px; }
 #users button { min-height:38px; padding:0 12px; font-size:14px; }
@@ -124,13 +128,15 @@ input[type=file] { display:none; }
       <input id="bfind" placeholder="Найти по юзернейму или нику" autocapitalize="none">
       <input id="bname" placeholder="Свой бейдж (или нажми готовый)" maxlength="20">
       <ul id="users"></ul>
+      <b>Бейджи (изменения сразу у всех)</b>
+      <ul id="blist"></ul>
       <form id="binfo" class="card" style="padding:0;border:0">
-        <b>Значок и описание бейджа</b>
-        <input id="iname" placeholder="Название бейджа" list="blist" maxlength="20" required>
-        <datalist id="blist"></datalist>
+        <b id="btitle2">Новый бейдж</b>
+        <input id="iname" placeholder="Название бейджа" maxlength="20" required>
         <input id="iicon" placeholder="Значок (эмодзи)" maxlength="8">
         <textarea id="iabout" placeholder="Описание" maxlength="200"></textarea>
         <button class="main">Сохранить бейдж</button>
+        <button type="button" id="inew">Новый бейдж</button>
         <label class="file">Загрузить PNG вместо эмодзи<input type="file" id="ipng" accept="image/png"></label>
         <button type="button" id="inopng">Убрать PNG</button>
       </form>
@@ -413,7 +419,6 @@ $("bclose").onclick = () => $("badgebox").close();
 
 async function loadBadges() {
   try { info = await rpc("badge_list", {}, await token()); } catch { info = []; }
-  $("blist").replaceChildren(...info.map((b) => Object.assign(document.createElement("option"), { value: b.name })));
 }
 
 /* Друзья */
@@ -541,18 +546,16 @@ $("user").onclose = () => {
 
 /* PNG для бейджа: вписываем в квадрат 256x256, прозрачность сохраняется. */
 async function setImage(file) {
-  const name = $("iname").value.trim(), old = badgeInfo(name).image, t = await token();
+  const name = editing, old = badgeInfo(name).image, t = await token();
   await rpc("set_badge_image", { p_name: name, p_image: file }, t);
   if (old) await api("/storage/v1/object/badges", { method: "DELETE", token: t, body: JSON.stringify({ prefixes: [old] }) });
-  await loadBadges();
-  show();
-  await users();
+  await refreshBadges();
 }
 $("ipng").onchange = () => {
   const f = $("ipng").files[0];
   $("ipng").value = "";
   if (!f) return;
-  if (!$("iname").value.trim()) return say("Сначала впиши название бейджа");
+  if (!editing) return say("Сначала сохрани бейдж или нажми у него «Изменить»");
   run(async () => {
     const img = await createImageBitmap(f), c = document.createElement("canvas");
     c.width = c.height = 256;
@@ -566,24 +569,63 @@ $("ipng").onchange = () => {
   });
 };
 $("inopng").onclick = () => run(async () => {
-  if (!$("iname").value.trim()) throw new Error("впиши название бейджа");
+  if (!editing) throw new Error("нажми у бейджа «Изменить»");
   await setImage("");
   say("Теперь эмодзи");
 });
 
 /* Админ: список игроков, бейдж выдаётся и забирается нажатием. */
-const READY = ["Разработчик", "Тестер", "Клоун", "Нуб"];
 
-$("iname").oninput = () => {
-  const b = info.find((x) => x.name === $("iname").value.trim());
-  if (b) { $("iicon").value = b.icon; $("iabout").value = b.about; }
-};
+/* Карточки бейджей: изменить или удалить. Правка действует у всех, кому бейдж выдан. */
+let editing = "";
+function edit(b) {
+  editing = b ? b.name : "";
+  $("btitle2").textContent = b ? "Меняешь «" + b.name + "»" : "Новый бейдж";
+  $("iname").value = editing;
+  $("iicon").value = b ? b.icon : "";
+  $("iabout").value = b ? b.about : "";
+}
+function cards() {
+  const make = (tag, props) => Object.assign(document.createElement(tag), props);
+  $("blist").replaceChildren(...info.map((b) => {
+    const li = make("li"), name = make("span"), icon = make("span"), box = make("div");
+    setIcon(icon, b.name);
+    name.textContent = b.name;
+    const change = make("button", { type: "button", textContent: "Изменить" });
+    change.onclick = () => { edit(b); $("binfo").scrollIntoView({ behavior: "smooth" }); };
+    const drop = make("button", { type: "button", textContent: "Удалить" });
+    drop.onclick = () => {
+      if (!confirm("Удалить бейдж «" + b.name + "»? Он снимется у всех.")) return;
+      run(async () => {
+        const t = await token(), pic = await rpc("delete_badge", { p_name: b.name }, t);
+        if (pic) await api("/storage/v1/object/badges", { method: "DELETE", token: t, body: JSON.stringify({ prefixes: [pic] }) });
+        edit(null);
+        await refreshBadges();
+        say("Бейдж удалён");
+      });
+    };
+    box.append(change, drop);
+    const head = make("div");
+    head.append(icon, name);
+    li.append(head, box);
+    return li;
+  }));
+}
+async function refreshBadges() {
+  await loadBadges();
+  await loadProfile();
+  cards();
+  await users();
+}
+$("inew").onclick = () => edit(null);
 $("binfo").onsubmit = (ev) => {
   ev.preventDefault();
   run(async () => {
-    await rpc("set_badge_info", { p_name: $("iname").value, p_icon: $("iicon").value, p_about: $("iabout").value }, await token());
-    await loadBadges();
-    show();
+    const name = $("iname").value.trim(), t = await token();
+    if (editing && name !== editing) await rpc("rename_badge", { p_old: editing, p_new: name }, t);
+    await rpc("set_badge_info", { p_name: name, p_icon: $("iicon").value, p_about: $("iabout").value }, t);
+    await refreshBadges();
+    edit(info.find((b) => b.name === name));
     say("Бейдж сохранён");
   });
 };
@@ -594,7 +636,7 @@ async function users() {
   $("users").replaceChildren(...rows.map((u) => {
     const li = document.createElement("li"), name = document.createElement("span"), box = document.createElement("div");
     name.textContent = u.nick + " · @" + u.username;
-    for (const t of new Set([...READY, ...info.map((b) => b.name), ...u.badges, ...(own ? [own] : [])])) {
+    for (const t of new Set([...info.map((b) => b.name), ...u.badges, ...(own ? [own] : [])])) {
       const b = document.createElement("button"), has = u.badges.includes(t);
       b.textContent = (has ? "✓ " : "+ ") + t;
       b.className = has ? "on" : "";
@@ -616,6 +658,7 @@ async function admin() {
   try { yes = await rpc("is_admin", {}, await token()); } catch {}
   if (!yes) return;
   $("admin").hidden = false;
+  cards();
   await users();
   // заодно стираем файлы уже удалённых аккаунтов, чтобы не занимали место
   const t = await token();
