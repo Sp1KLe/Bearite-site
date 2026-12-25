@@ -47,7 +47,17 @@ dialog { background:var(--panel); color:var(--cream); border:1px solid var(--lin
 dialog::backdrop { background:rgba(0,0,0,.7); }
 #crop { display:block; width:100%; border-radius:16px; touch-action:none; cursor:grab; }
 dialog > * + * { margin-top:10px; }
-dialog button { width:100%; }
+dialog > button, #uacts button { width:100%; }
+.row input { flex:1; min-width:0; }
+#utabs { display:flex; gap:8px; }
+#utabs button { flex:1; }
+#utabs button.on { background:var(--tan); border-color:var(--tan); color:var(--ink); }
+.posts { display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto; }
+.post { background:var(--panel-2); border-radius:14px; padding:8px 12px; overflow-wrap:anywhere; white-space:pre-wrap; }
+.post small { display:flex; justify-content:space-between; gap:8px; }
+.post button { min-height:24px; padding:0 8px; border:0; font-size:13px; color:var(--muted); }
+#ufriends { display:flex; flex-wrap:wrap; gap:6px; }
+#ufriends button { min-height:36px; font-size:14px; }
 select { width:100%; min-height:50px; padding:0 14px; border-radius:14px; border:1px solid var(--line); background:var(--panel-2); color:var(--cream); font:inherit; }
 #blist li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; border-top:1px solid var(--line); padding-top:10px; }
 #blist li div { display:flex; align-items:center; gap:8px; }
@@ -115,6 +125,11 @@ input[type=file] { display:none; }
       </form>
       <ul id="friends"></ul>
     </div>
+    <div class="card">
+      <b>Доска</b>
+      <div class="posts" id="board"></div>
+      <form id="boardform" class="row"><input id="btext2" placeholder="Написать" maxlength="300" autocomplete="off"><button class="main">→</button></form>
+    </div>
     <label class="card">Удалить аккаунт, если не заходить
       <select id="ttl">
         <option value="0">Никогда</option>
@@ -155,6 +170,12 @@ input[type=file] { display:none; }
   <div id="uhead"><div class="ava" id="uava"></div><div><div class="name"><b id="uname"></b><div class="badges" id="ubadges"></div></div><small id="uhandle"></small></div></div>
   <p id="uabout" class="muted"></p>
   <div id="uacts"></div>
+  <div id="ufriends"></div>
+  <div id="utabs" hidden><button type="button" id="tboard">Доска</button><button type="button" id="tchat">Чат</button></div>
+  <div id="uboard" hidden>
+    <div class="posts" id="uposts"></div>
+    <form id="upostform" class="row"><input id="uposttext" placeholder="Написать" maxlength="300" autocomplete="off"><button class="main">→</button></form>
+  </div>
   <div id="chat" hidden>
     <div id="feed"></div>
     <form id="sendform" class="row"><input id="text" placeholder="Сообщение" maxlength="500" autocomplete="off"><button class="main">→</button></form>
@@ -298,6 +319,7 @@ $("auth").onsubmit = (ev) => {
     await loadProfile();
     await list();
     await friends();
+    await myBoard();
     await admin();
   });
 };
@@ -496,13 +518,81 @@ async function openUser(name) {
     friend: [button("Удалить из друзей", "remove_friend")],
   };
   $("uacts").replaceChildren(...(acts[p.state] || []));
-  $("chat").hidden = p.state !== "friend";
+  const pals = p.state === "friend" || p.state === "self";
+  $("utabs").hidden = p.state !== "friend";
+  $("uboard").hidden = !pals;
+  $("chat").hidden = true;
+  $("tboard").className = "on";
+  $("tchat").className = "";
+  $("ufriends").replaceChildren();
+  $("uposts").replaceChildren();
   $("feed").replaceChildren();
   last_ = 0;
   loading = false;
   if (!$("user").open) $("user").showModal();
-  if (p.state === "friend") fetchMessages();
+  if (pals) {
+    await board($("uposts"), p.username);
+    const list = await rpc("friends_of", { p_username: p.username }, await token());
+    if (who !== p.username) return;
+    $("ufriends").replaceChildren(...list.map((f) => {
+      const b = Object.assign(document.createElement("button"), { type: "button", textContent: f.nick || f.username });
+      b.onclick = () => run(() => openUser(f.username));
+      return b;
+    }));
+  }
 }
+
+/* Доска профиля. */
+async function board(box, name) {
+  const rows = await rpc("get_board", { p_username: name }, await token());
+  const make = (tag, props) => Object.assign(document.createElement(tag), props);
+  box.replaceChildren(...rows.map((m) => {
+    const post = make("div", { className: "post" }), head = make("small"), text = make("div", { textContent: m.body });
+    head.append(make("span", { textContent: m.nick || m.username }));
+    if (m.can_delete) {
+      const x = make("button", { type: "button", textContent: "✕" });
+      x.onclick = () => {
+        if (!confirm("Стереть запись с доски?")) return;
+        run(async () => { await rpc("delete_post", { p_id: m.id }, await token()); await board(box, name); });
+      };
+      head.append(x);
+    }
+    post.append(head, text);
+    return post;
+  }));
+  if (!rows.length) box.append(make("small", { textContent: "На доске пока пусто." }));
+  box.scrollTop = box.scrollHeight;
+}
+const myBoard = () => (session?.profile?.username ? board($("board"), session.profile.username) : Promise.resolve());
+
+async function sendPost(input, box, name) {
+  const text = input.value.trim();
+  if (!text) return;
+  if (!name) return say("Сначала выбери юзернейм");
+  input.value = "";
+  try {
+    await rpc("add_post", { p_username: name, p_text: text }, await token());
+    await board(box, name);
+  } catch (e) {
+    input.value = text;
+    say("Не получилось: " + e.message);
+    $("uerr").textContent = "Не получилось: " + e.message;
+  }
+}
+$("boardform").onsubmit = (ev) => { ev.preventDefault(); sendPost($("btext2"), $("board"), session.profile?.username); };
+$("upostform").onsubmit = (ev) => { ev.preventDefault(); sendPost($("uposttext"), $("uposts"), who); };
+
+function tab(chat) {
+  $("chat").hidden = !chat;
+  $("uboard").hidden = chat;
+  $("tchat").className = chat ? "on" : "";
+  $("tboard").className = chat ? "" : "on";
+  clearTimeout(timer);
+  if (chat) fetchMessages();
+  else board($("uposts"), who).catch((e) => { $("uerr").textContent = "Не получилось: " + e.message; });
+}
+$("tchat").onclick = () => tab(true);
+$("tboard").onclick = () => tab(false);
 
 async function fetchMessages() {
   clearTimeout(timer);
@@ -713,6 +803,7 @@ if (session) run(async () => {
   await loadProfile();
   await list();
   await friends();
+  await myBoard();
   await admin();
 });
 </script>
