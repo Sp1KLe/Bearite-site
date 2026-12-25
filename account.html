@@ -23,6 +23,14 @@ button:disabled { opacity:.5; }
 .me { display:flex; align-items:center; gap:14px; }
 .ava { width:56px; height:56px; flex:none; border-radius:18px; background:#4A3024; color:var(--cream); display:grid; place-items:center; font:700 24px Unbounded,system-ui,sans-serif; }
 .ava { background-size:cover; background-position:center; cursor:pointer; }
+.badges { display:flex; flex-wrap:wrap; gap:6px; }
+.badges span { background:#4A3024; border-radius:999px; padding:4px 12px; font-size:13px; font-weight:600; }
+dialog { background:var(--panel); color:var(--cream); border:1px solid var(--line); border-radius:24px; padding:18px; width:min(340px,92vw); }
+dialog::backdrop { background:rgba(0,0,0,.7); }
+#crop { display:block; width:100%; border-radius:16px; touch-action:none; cursor:grab; }
+dialog > * + * { margin-top:10px; }
+dialog button { width:100%; }
+input[type=range] { padding:0; accent-color:var(--tan); }
 .me b { display:block; font-size:20px; overflow-wrap:anywhere; }
 .info { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .info > div { background:var(--panel-2); border-radius:14px; padding:12px; overflow-wrap:anywhere; white-space:pre-wrap; }
@@ -55,6 +63,7 @@ input[type=file] { display:none; }
   <div id="home" class="wrap" hidden>
     <div class="card">
       <div class="me"><div class="ava" id="ava"></div><div><b id="name"></b><small id="handle"></small></div></div>
+      <div class="badges" id="badges"></div>
       <label class="file">Сменить аватарку<input type="file" id="avafile" accept="image/*"></label>
       <div class="info">
         <div><small>Аккаунт создан</small><span id="created"></span></div>
@@ -72,9 +81,25 @@ input[type=file] { display:none; }
       <ul id="files"></ul>
       <label class="file">Добавить файл .sba<input type="file" id="upload" accept=".sba"></label>
     </div>
+    <form id="badgeform" class="card" hidden>
+      <b>Выдать бейдж</b>
+      <input id="bwho" placeholder="Юзернейм" autocapitalize="none" required>
+      <input id="bname" placeholder="Бейдж" list="blist" maxlength="20" required>
+      <datalist id="blist"><option value="Разработчик"><option value="Тестер"><option value="Клоун"><option value="Нуб"></datalist>
+      <button class="main" value="on">Выдать</button>
+      <button value="off">Забрать</button>
+    </form>
     <button id="out">Выйти</button>
+    <button id="del">Удалить аккаунт</button>
   </div>
 </main>
+<dialog id="editor">
+  <canvas id="crop" width="256" height="256"></canvas>
+  <input type="range" id="zoom" min="1" max="5" step="0.01" aria-label="Увеличение">
+  <button id="turn">Повернуть</button>
+  <button id="apply" class="main">Готово</button>
+  <button id="cancel">Отмена</button>
+</dialog>
 <script>
 // Тот же проект Supabase, что и в лаунчере. Ключ публичный: чужие файлы закрывает RLS (server/accounts.sql в репозитории Bearite).
 const URL_ = "https://ltwizwquccviohmitvvq.supabase.co";
@@ -93,7 +118,7 @@ async function api(path, { method = "GET", body, token, type = "application/json
   const headers = { apikey: KEY };
   if (token) headers.Authorization = "Bearer " + token;
   if (body) headers["Content-Type"] = type;
-  if (path.startsWith("/storage/") && body) headers["x-upsert"] = "true";
+  if (path.startsWith("/storage/") && body && method === "POST") headers["x-upsert"] = "true";
   const r = await fetch(URL_ + path, { method, headers, body });
   if (!r.ok) {
     const e = await r.json().catch(() => ({}));
@@ -101,7 +126,9 @@ async function api(path, { method = "GET", body, token, type = "application/json
     err.status = r.status;
     throw err;
   }
-  return blob ? r.blob() : r.json();
+  if (blob) return r.blob();
+  const text = await r.text();
+  return text ? JSON.parse(text) : null;
 }
 
 /* Токен живёт около часа: обновляем заранее. */
@@ -133,6 +160,9 @@ function show() {
   $("created").textContent = (u.created_at || "").slice(0, 10).split("-").reverse().join(".");
   $("about").textContent = about || "Пусто";
   $("nick").value = nick;
+  const badges = p.badges || [];
+  $("badges").replaceChildren(...badges.map((t) => Object.assign(document.createElement("span"), { textContent: t })));
+  $("badgeform").hidden = !badges.includes("Разработчик");
   $("abouttext").value = about;
 }
 
@@ -215,23 +245,99 @@ $("nickform").onsubmit = (ev) => {
 };
 
 $("ava").onclick = () => $("avafile").click();
+/* Редактор аватарки: двигать пальцем, увеличивать ползунком, поворачивать. */
+let pic = null, pos = { x: 0, y: 0 }, last = null;
+const canvas = $("crop"), ctx = canvas.getContext("2d");
+const scale = () => ($("zoom").value * 256) / Math.min(pic.width, pic.height);
+
+function draw() {
+  const k = scale();
+  pos.x = Math.min(0, Math.max(256 - pic.width * k, pos.x));
+  pos.y = Math.min(0, Math.max(256 - pic.height * k, pos.y));
+  ctx.clearRect(0, 0, 256, 256);
+  ctx.drawImage(pic, pos.x, pos.y, pic.width * k, pic.height * k);
+}
+function center() {
+  $("zoom").value = 1;
+  pos = { x: (256 - pic.width * scale()) / 2, y: (256 - pic.height * scale()) / 2 };
+  draw();
+}
+
 $("avafile").onchange = () => {
   const f = $("avafile").files[0];
   $("avafile").value = "";
   if (!f) return;
   run(async () => {
-    // квадрат из середины, 256x256, JPEG
-    const img = await createImageBitmap(f, { imageOrientation: "from-image" });
-    const side = Math.min(img.width, img.height);
-    const c = document.createElement("canvas");
-    c.width = c.height = 256;
-    c.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
-    const jpeg = await new Promise((done) => c.toBlob(done, "image/jpeg", 0.85));
-    const t = await token();
-    await api(`/storage/v1/object/avatars/${session.user.id}`, { method: "POST", token: t, body: jpeg, type: "image/jpeg" });
-    keep({ ...session, profile: await rpc("set_avatar", {}, t) });
+    pic = await createImageBitmap(f, { imageOrientation: "from-image" });
+    $("editor").showModal();
+    center();
+  });
+};
+
+let zoomWas = 1;
+$("zoom").onpointerdown = $("zoom").onfocus = () => (zoomWas = $("zoom").value);
+$("zoom").oninput = () => {
+  const k = $("zoom").value / zoomWas;   // увеличиваем от середины квадрата
+  pos = { x: 128 - (128 - pos.x) * k, y: 128 - (128 - pos.y) * k };
+  zoomWas = $("zoom").value;
+  draw();
+};
+canvas.onpointerdown = (e) => { canvas.setPointerCapture(e.pointerId); last = e; };
+canvas.onpointermove = (e) => {
+  if (!last || e.pointerId !== last.pointerId) return;
+  const k = 256 / canvas.clientWidth;
+  pos.x += (e.clientX - last.clientX) * k;
+  pos.y += (e.clientY - last.clientY) * k;
+  last = e;
+  draw();
+};
+canvas.onpointerup = canvas.onpointercancel = () => (last = null);
+
+$("turn").onclick = async () => {
+  const c = document.createElement("canvas");
+  c.width = pic.height;
+  c.height = pic.width;
+  const g = c.getContext("2d");
+  g.translate(c.width, 0);
+  g.rotate(Math.PI / 2);
+  g.drawImage(pic, 0, 0);
+  pic = await createImageBitmap(c);
+  zoomWas = 1;
+  center();
+};
+$("cancel").onclick = () => $("editor").close();
+$("apply").onclick = () => run(async () => {
+  const jpeg = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85));
+  $("editor").close();
+  const t = await token();
+  await api(`/storage/v1/object/avatars/${session.user.id}`, { method: "POST", token: t, body: jpeg, type: "image/jpeg" });
+  keep({ ...session, profile: await rpc("set_avatar", {}, t) });
+  show();
+  say("Аватарка обновлена");
+});
+
+$("badgeform").onsubmit = (ev) => {
+  ev.preventDefault();
+  const on = ev.submitter?.value !== "off";
+  run(async () => {
+    await rpc("set_badge", { p_username: $("bwho").value, p_badge: $("bname").value, p_on: on }, await token());
+    await loadProfile();
+    say(on ? "Бейдж выдан" : "Бейдж снят");
+  });
+};
+
+$("del").onclick = () => {
+  if (!confirm("Удалить аккаунт навсегда? Профиль, аватарка и сохранения в облаке пропадут.")) return;
+  run(async () => {
+    const t = await token(), id = session.user.id;
+    const remove = (bucket, prefixes) => api("/storage/v1/object/" + bucket, { method: "DELETE", token: t, body: JSON.stringify({ prefixes }) });
+    const files = await api("/storage/v1/object/list/files", { method: "POST", token: t, body: JSON.stringify({ prefix: id, limit: 1000 }) });
+    if (files.length) await remove("files", files.map((f) => id + "/" + f.name));
+    await remove("avatars", [id]);
+    await rpc("delete_account", {}, t);
+    keep(null);
     show();
-    say("Аватарка обновлена");
+    say("Аккаунт удалён");
   });
 };
 
