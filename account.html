@@ -23,6 +23,16 @@ button:disabled { opacity:.5; }
 .me { display:flex; align-items:center; gap:14px; }
 .ava { width:56px; height:56px; flex:none; border-radius:18px; background:#4A3024; color:var(--cream); display:grid; place-items:center; font:700 24px Unbounded,system-ui,sans-serif; }
 .ava { background-size:cover; background-position:center; cursor:pointer; }
+.badges button { min-height:36px; min-width:36px; padding:0 4px; border:0; font-size:20px; }
+.name { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+#badgebox { text-align:center; }
+#badgebox .big { font-size:72px; line-height:1.2; }
+.row { display:flex; gap:8px; }
+.row button { flex:none; }
+#friends li { display:grid; grid-template-columns:44px minmax(0,1fr); gap:6px 10px; align-items:center; border-top:1px solid var(--line); padding-top:10px; }
+#friends .pic { width:44px; height:44px; border-radius:14px; background:#4A3024 center/cover; display:grid; place-items:center; font-weight:700; }
+#friends .acts { grid-column:2; display:flex; flex-wrap:wrap; gap:6px; }
+#friends li.head { display:block; color:var(--muted); border:0; }
 .badges { display:flex; flex-wrap:wrap; gap:6px; }
 .badges span { background:#4A3024; border-radius:999px; padding:4px 12px; font-size:13px; font-weight:600; }
 dialog { background:var(--panel); color:var(--cream); border:1px solid var(--line); border-radius:24px; padding:18px; width:min(340px,92vw); }
@@ -36,7 +46,7 @@ select { width:100%; min-height:50px; padding:0 14px; border-radius:14px; border
 #users button { min-height:38px; padding:0 12px; font-size:14px; }
 #users button.on { background:var(--tan); border-color:var(--tan); color:var(--ink); }
 input[type=range] { padding:0; accent-color:var(--tan); }
-.me b { display:block; font-size:20px; overflow-wrap:anywhere; }
+.me b { display:block; margin:0; font-size:20px; overflow-wrap:anywhere; }
 .info { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .info > div { background:var(--panel-2); border-radius:14px; padding:12px; overflow-wrap:anywhere; white-space:pre-wrap; }
 .info small { display:block; white-space:normal; }
@@ -67,8 +77,7 @@ input[type=file] { display:none; }
 
   <div id="home" class="wrap" hidden>
     <div class="card">
-      <div class="me"><div class="ava" id="ava"></div><div><b id="name"></b><small id="handle"></small></div></div>
-      <div class="badges" id="badges"></div>
+      <div class="me"><div class="ava" id="ava"></div><div><div class="name"><b id="name"></b><div class="badges" id="badges"></div></div><small id="handle"></small></div></div>
       <label class="file">Сменить аватарку<input type="file" id="avafile" accept="image/*"></label>
       <div class="info">
         <div><small>Аккаунт создан</small><span id="created"></span></div>
@@ -86,6 +95,14 @@ input[type=file] { display:none; }
       <ul id="files"></ul>
       <label class="file">Добавить файл .sba<input type="file" id="upload" accept=".sba"></label>
     </div>
+    <div class="card">
+      <b>Друзья</b>
+      <form id="addfriend" class="row">
+        <input id="fname" placeholder="Юзернейм друга" autocapitalize="none" required>
+        <button class="main">Добавить</button>
+      </form>
+      <ul id="friends"></ul>
+    </div>
     <label class="card">Удалить аккаунт, если не заходить
       <select id="ttl">
         <option value="0">Никогда</option>
@@ -99,11 +116,25 @@ input[type=file] { display:none; }
       <input id="bfind" placeholder="Найти по юзернейму или нику" autocapitalize="none">
       <input id="bname" placeholder="Свой бейдж (или нажми готовый)" maxlength="20">
       <ul id="users"></ul>
+      <form id="binfo" class="card" style="padding:0;border:0">
+        <b>Значок и описание бейджа</b>
+        <input id="iname" placeholder="Название бейджа" list="blist" maxlength="20" required>
+        <datalist id="blist"></datalist>
+        <input id="iicon" placeholder="Значок (эмодзи)" maxlength="8">
+        <textarea id="iabout" placeholder="Описание" maxlength="200"></textarea>
+        <button class="main">Сохранить бейдж</button>
+      </form>
     </div>
     <button id="out">Выйти</button>
     <button id="del">Удалить аккаунт</button>
   </div>
 </main>
+<dialog id="badgebox">
+  <div class="big" id="bicon"></div>
+  <b id="btitle"></b>
+  <p id="btext" class="muted"></p>
+  <button id="bclose">Ок</button>
+</dialog>
 <dialog id="editor">
   <canvas id="crop" width="256" height="256"></canvas>
   <input type="range" id="zoom" min="1" max="5" step="0.01" aria-label="Увеличение">
@@ -172,7 +203,7 @@ function show() {
   $("about").textContent = about || "Пусто";
   $("nick").value = nick;
   const badges = p.badges || [];
-  $("badges").replaceChildren(...badges.map((t) => Object.assign(document.createElement("span"), { textContent: t })));
+  $("badges").replaceChildren(...badges.map(badge));
   $("ttl").value = String(p.ttl_months || 0);
   $("abouttext").value = about;
 }
@@ -236,8 +267,10 @@ $("auth").onsubmit = (ev) => {
     keep(s);
     $("auth").reset();
     show();
+    await loadBadges();
     await loadProfile();
     await list();
+    await friends();
     await admin();
   });
 };
@@ -334,8 +367,88 @@ $("ttl").onchange = () => run(async () => {
   say("Сохранено");
 });
 
+/* Значки бейджей: нажатие открывает окошко с описанием. */
+let info = [];
+const badgeInfo = (name) => info.find((b) => b.name === name) || { icon: "🏅", about: "" };
+function badge(name) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = badgeInfo(name).icon;
+  b.title = name;
+  b.onclick = () => {
+    $("bicon").textContent = badgeInfo(name).icon;
+    $("btitle").textContent = name;
+    $("btext").textContent = badgeInfo(name).about || "Описания пока нет.";
+    $("badgebox").showModal();
+  };
+  return b;
+}
+$("bclose").onclick = () => $("badgebox").close();
+
+async function loadBadges() {
+  try { info = await rpc("badge_list", {}, await token()); } catch { info = []; }
+  $("blist").replaceChildren(...info.map((b) => Object.assign(document.createElement("option"), { value: b.name })));
+}
+
+/* Друзья */
+async function friends() {
+  const rows = await rpc("my_friends", {}, await token());
+  const ul = $("friends"), make = (tag, props) => Object.assign(document.createElement(tag), props);
+  ul.replaceChildren();
+  if (!rows.length) ul.append(make("li", { className: "head", textContent: "Пока никого." }));
+  const act = (text, name, args) => {
+    const b = make("button", { textContent: text });
+    b.onclick = () => {
+      if (text === "Удалить" && !confirm("Убрать @" + args.p_username + " из друзей?")) return;
+      run(async () => { await rpc(name, args, await token()); await friends(); });
+    };
+    return b;
+  };
+  for (const [state, title] of [["in", "Заявки тебе"], ["friend", "Друзья"], ["out", "Ты позвал"]]) {
+    const part = rows.filter((f) => f.state === state);
+    if (part.length) ul.append(make("li", { className: "head", textContent: title }));
+    for (const f of part) {
+      const li = make("li"), pic = make("div", { className: "pic" }), text = make("div"), acts = make("div", { className: "acts" });
+      if (Number(f.avatar)) pic.style.backgroundImage = `url("${URL_}/storage/v1/object/public/avatars/${f.id}?v=${f.avatar}")`;
+      else pic.textContent = (f.nick || f.username).slice(0, 1).toUpperCase();
+      const line = make("div", { className: "name" }), icons = make("div", { className: "badges" });
+      icons.append(...f.badges.map(badge));
+      line.append(make("b", { textContent: f.nick || f.username }), icons);
+      text.append(line, make("small", { textContent: "@" + f.username + (f.about ? " · " + f.about : "") }));
+      const who = { p_username: f.username };
+      if (state === "in") acts.append(act("Принять", "add_friend", who));
+      acts.append(act(state === "in" ? "Отклонить" : state === "out" ? "Отменить" : "Удалить", "remove_friend", who));
+      li.append(pic, text, acts);
+      ul.append(li);
+    }
+  }
+}
+$("addfriend").onsubmit = (ev) => {
+  ev.preventDefault();
+  run(async () => {
+    const r = await rpc("add_friend", { p_username: $("fname").value }, await token());
+    $("fname").value = "";
+    await friends();
+    say(r === "friends" ? "Теперь вы друзья" : "Заявка отправлена");
+  });
+};
+
 /* Админ: список игроков, бейдж выдаётся и забирается нажатием. */
 const READY = ["Разработчик", "Тестер", "Клоун", "Нуб"];
+
+$("iname").oninput = () => {
+  const b = info.find((x) => x.name === $("iname").value.trim());
+  if (b) { $("iicon").value = b.icon; $("iabout").value = b.about; }
+};
+$("binfo").onsubmit = (ev) => {
+  ev.preventDefault();
+  run(async () => {
+    await rpc("set_badge_info", { p_name: $("iname").value, p_icon: $("iicon").value, p_about: $("iabout").value }, await token());
+    await loadBadges();
+    show();
+    say("Бейдж сохранён");
+  });
+};
 
 async function users() {
   const rows = await rpc("admin_users", { p_find: $("bfind").value }, await token());
@@ -343,7 +456,7 @@ async function users() {
   $("users").replaceChildren(...rows.map((u) => {
     const li = document.createElement("li"), name = document.createElement("span"), box = document.createElement("div");
     name.textContent = u.nick + " · @" + u.username;
-    for (const t of new Set([...READY, ...u.badges, ...(own ? [own] : [])])) {
+    for (const t of new Set([...READY, ...info.map((b) => b.name), ...u.badges, ...(own ? [own] : [])])) {
       const b = document.createElement("button"), has = u.badges.includes(t);
       b.textContent = (has ? "✓ " : "+ ") + t;
       b.className = has ? "on" : "";
@@ -415,8 +528,10 @@ if (session) run(async () => {
   const user = await api("/auth/v1/user", { token: await token() }); // ник мог поменяться в лаунчере
   keep({ ...session, user });
   show();
+  await loadBadges();
   await loadProfile();
   await list();
+  await friends();
   await admin();
 });
 </script>
