@@ -30,6 +30,11 @@ dialog::backdrop { background:rgba(0,0,0,.7); }
 #crop { display:block; width:100%; border-radius:16px; touch-action:none; cursor:grab; }
 dialog > * + * { margin-top:10px; }
 dialog button { width:100%; }
+select { width:100%; min-height:50px; padding:0 14px; border-radius:14px; border:1px solid var(--line); background:var(--panel-2); color:var(--cream); font:inherit; }
+#users li { display:grid; justify-content:stretch; gap:8px; border-top:1px solid var(--line); padding-top:10px; }
+#users div { display:flex; flex-wrap:wrap; gap:6px; }
+#users button { min-height:38px; padding:0 12px; font-size:14px; }
+#users button.on { background:var(--tan); border-color:var(--tan); color:var(--ink); }
 input[type=range] { padding:0; accent-color:var(--tan); }
 .me b { display:block; font-size:20px; overflow-wrap:anywhere; }
 .info { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
@@ -81,14 +86,20 @@ input[type=file] { display:none; }
       <ul id="files"></ul>
       <label class="file">Добавить файл .sba<input type="file" id="upload" accept=".sba"></label>
     </div>
-    <form id="badgeform" class="card" hidden>
-      <b>Выдать бейдж</b>
-      <input id="bwho" placeholder="Юзернейм" autocapitalize="none" required>
-      <input id="bname" placeholder="Бейдж" list="blist" maxlength="20" required>
-      <datalist id="blist"><option value="Разработчик"><option value="Тестер"><option value="Клоун"><option value="Нуб"></datalist>
-      <button class="main" value="on">Выдать</button>
-      <button value="off">Забрать</button>
-    </form>
+    <label class="card">Удалить аккаунт, если не заходить
+      <select id="ttl">
+        <option value="0">Никогда</option>
+        <option value="1">Через 1 месяц</option>
+        <option value="3">Через 3 месяца</option>
+        <option value="6">Через 6 месяцев</option>
+      </select>
+    </label>
+    <div id="admin" class="card" hidden>
+      <b>Бейджи (видишь только ты)</b>
+      <input id="bfind" placeholder="Найти по юзернейму или нику" autocapitalize="none">
+      <input id="bname" placeholder="Свой бейдж (или нажми готовый)" maxlength="20">
+      <ul id="users"></ul>
+    </div>
     <button id="out">Выйти</button>
     <button id="del">Удалить аккаунт</button>
   </div>
@@ -162,7 +173,7 @@ function show() {
   $("nick").value = nick;
   const badges = p.badges || [];
   $("badges").replaceChildren(...badges.map((t) => Object.assign(document.createElement("span"), { textContent: t })));
-  $("badgeform").hidden = !badges.includes("Разработчик");
+  $("ttl").value = String(p.ttl_months || 0);
   $("abouttext").value = about;
 }
 
@@ -227,6 +238,7 @@ $("auth").onsubmit = (ev) => {
     show();
     await loadProfile();
     await list();
+    await admin();
   });
 };
 
@@ -316,14 +328,57 @@ $("apply").onclick = () => run(async () => {
   say("Аватарка обновлена");
 });
 
-$("badgeform").onsubmit = (ev) => {
-  ev.preventDefault();
-  const on = ev.submitter?.value !== "off";
-  run(async () => {
-    await rpc("set_badge", { p_username: $("bwho").value, p_badge: $("bname").value, p_on: on }, await token());
-    await loadProfile();
-    say(on ? "Бейдж выдан" : "Бейдж снят");
-  });
+$("ttl").onchange = () => run(async () => {
+  keep({ ...session, profile: await rpc("set_ttl", { p_months: Number($("ttl").value) }, await token()) });
+  show();
+  say("Сохранено");
+});
+
+/* Админ: список игроков, бейдж выдаётся и забирается нажатием. */
+const READY = ["Разработчик", "Тестер", "Клоун", "Нуб"];
+
+async function users() {
+  const rows = await rpc("admin_users", { p_find: $("bfind").value }, await token());
+  const own = $("bname").value.trim();
+  $("users").replaceChildren(...rows.map((u) => {
+    const li = document.createElement("li"), name = document.createElement("span"), box = document.createElement("div");
+    name.textContent = u.nick + " · @" + u.username;
+    for (const t of new Set([...READY, ...u.badges, ...(own ? [own] : [])])) {
+      const b = document.createElement("button"), has = u.badges.includes(t);
+      b.textContent = (has ? "✓ " : "+ ") + t;
+      b.className = has ? "on" : "";
+      b.onclick = () => run(async () => {
+        await rpc("set_badge", { p_username: u.username, p_badge: t, p_on: !has }, await token());
+        await users();
+        await loadProfile();
+      });
+      box.append(b);
+    }
+    li.append(name, box);
+    return li;
+  }));
+}
+
+async function admin() {
+  $("admin").hidden = true;
+  let yes = false;
+  try { yes = await rpc("is_admin", {}, await token()); } catch {}
+  if (!yes) return;
+  $("admin").hidden = false;
+  await users();
+  // заодно стираем файлы уже удалённых аккаунтов, чтобы не занимали место
+  const t = await token();
+  const lost = await rpc("orphan_files", {}, t);
+  for (const bucket of ["files", "avatars"]) {
+    const prefixes = lost.filter((f) => f.bucket === bucket).map((f) => f.name);
+    if (prefixes.length) await api("/storage/v1/object/" + bucket, { method: "DELETE", token: t, body: JSON.stringify({ prefixes }) });
+  }
+}
+
+let typing;
+$("bfind").oninput = $("bname").oninput = () => {
+  clearTimeout(typing);
+  typing = setTimeout(() => users().catch((e) => say("Не получилось: " + e.message)), 500);
 };
 
 $("del").onclick = () => {
@@ -362,6 +417,7 @@ if (session) run(async () => {
   show();
   await loadProfile();
   await list();
+  await admin();
 });
 </script>
 </body>
