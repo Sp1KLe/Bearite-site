@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Аккаунт Bearite</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Golos+Text:wght@400;500;600&display=swap">
+<style>
+:root { color-scheme: dark; --bg:#15100D; --panel:#201611; --panel-2:#2A1F18; --line:#3A2C23; --cream:#F4E3CB; --muted:#BBA28B; --tan:#CC9A70; --tan-hi:#E2B48A; --ink:#1A110C; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin:0; padding:20px 16px 40px; background:var(--bg); color:var(--cream); font:16px/1.5 "Golos Text",system-ui,sans-serif; }
+.wrap { max-width:420px; margin:0 auto; display:grid; gap:14px; }
+a { color:var(--tan-hi); }
+h1 { font:700 24px/1.2 Unbounded,system-ui,sans-serif; margin:8px 0 0; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:20px; padding:20px; display:grid; gap:12px; }
+input { width:100%; min-height:50px; padding:0 14px; border-radius:14px; border:1px solid var(--line); background:var(--panel-2); color:var(--cream); font:inherit; }
+button, .file { min-height:50px; border-radius:14px; border:1px solid var(--line); background:transparent; color:var(--cream); font:600 16px "Golos Text",system-ui,sans-serif; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px; padding:0 16px; }
+button.main { background:var(--tan); border-color:var(--tan); color:var(--ink); }
+button.main:hover { background:var(--tan-hi); }
+button:disabled { opacity:.5; }
+.me { display:flex; align-items:center; gap:14px; }
+.ava { width:56px; height:56px; flex:none; border-radius:18px; background:var(--tan); color:var(--ink); display:grid; place-items:center; font:700 24px Unbounded,system-ui,sans-serif; }
+.me b { display:block; font-size:18px; overflow-wrap:anywhere; }
+small, .muted { color:var(--muted); overflow-wrap:anywhere; }
+ul { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+li { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+li span { min-width:0; overflow-wrap:anywhere; }
+li button { min-height:40px; flex:none; }
+input[type=file] { display:none; }
+#msg { min-height:24px; color:var(--tan-hi); margin:0; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <a href="./">← На главную</a>
+  <h1>Аккаунт Bearite</h1>
+  <p id="msg" role="status"></p>
+
+  <form class="card" id="auth">
+    <input id="email" type="email" placeholder="Почта" autocomplete="email" required>
+    <input id="pass" type="password" placeholder="Пароль (от 6 знаков)" minlength="6" autocomplete="current-password" required>
+    <input id="newnick" placeholder="Ник (нужен только для регистрации)" minlength="2" maxlength="24">
+    <button class="main" value="login">Войти</button>
+    <button value="signup">Регистрация</button>
+  </form>
+
+  <div id="home" class="wrap" hidden>
+    <div class="card">
+      <div class="me"><div class="ava" id="ava"></div><div><b id="name"></b><small id="mail"></small></div></div>
+      <form id="nickform" class="card" style="padding:0;border:0">
+        <input id="nick" placeholder="Ник" minlength="2" maxlength="24" required>
+        <button>Сохранить ник</button>
+      </form>
+    </div>
+    <div class="card">
+      <b>Сохранения в облаке</b>
+      <ul id="files"></ul>
+      <label class="file">Добавить файл .sba<input type="file" id="upload" accept=".sba"></label>
+    </div>
+    <button id="out">Выйти</button>
+  </div>
+</main>
+<script>
+// Тот же проект Supabase, что и в лаунчере. Ключ публичный: чужие файлы закрывает RLS (server/accounts.sql в репозитории Bearite).
+const URL_ = "https://ltwizwquccviohmitvvq.supabase.co";
+const KEY = "sb_publishable_zI0sEKLwd3PzvRNURk30tQ_BKhuXeJx";
+const $ = (id) => document.getElementById(id);
+let session = null;
+try { session = JSON.parse(localStorage.getItem("bearite") || "null"); } catch {}
+
+const say = (t) => { $("msg").textContent = t; };
+function keep(s) {
+  session = s;
+  try { s ? localStorage.setItem("bearite", JSON.stringify(s)) : localStorage.removeItem("bearite"); } catch {}
+}
+
+async function api(path, { method = "GET", body, token, type = "application/json", blob } = {}) {
+  const headers = { apikey: KEY };
+  if (token) headers.Authorization = "Bearer " + token;
+  if (body) headers["Content-Type"] = type;
+  if (path.startsWith("/storage/") && body) headers["x-upsert"] = "true";
+  const r = await fetch(URL_ + path, { method, headers, body });
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    const err = new Error(e.msg || e.error_description || e.message || "ошибка сервера " + r.status);
+    err.status = r.status;
+    throw err;
+  }
+  return blob ? r.blob() : r.json();
+}
+
+/* Токен живёт около часа: обновляем заранее. */
+async function token() {
+  if (Date.now() / 1000 > session.expires_at - 60) {
+    try {
+      keep(await api("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: JSON.stringify({ refresh_token: session.refresh_token }) }));
+    } catch (e) {
+      if (e.status === 400 || e.status === 401) { keep(null); show(); }
+      throw e;
+    }
+  }
+  return session.access_token;
+}
+
+function show() {
+  $("auth").hidden = !!session;
+  $("home").hidden = !session;
+  if (!session) return;
+  const u = session.user;
+  const nick = u.user_metadata?.nick || "";
+  const name = nick || u.email.split("@")[0];
+  $("ava").textContent = name.slice(0, 1).toUpperCase();
+  $("name").textContent = name;
+  $("mail").textContent = u.email;
+  $("nick").value = nick;
+}
+
+async function list() {
+  const files = await api("/storage/v1/object/list/files", { method: "POST", token: await token(), body: JSON.stringify({ prefix: session.user.id, limit: 100 }) });
+  const ul = $("files");
+  ul.replaceChildren();
+  if (!files.length) { const li = document.createElement("li"); li.className = "muted"; li.textContent = "Пока пусто"; ul.append(li); }
+  for (const f of files) {
+    const li = document.createElement("li"), s = document.createElement("span"), b = document.createElement("button");
+    s.textContent = f.name;
+    b.textContent = "Скачать";
+    b.onclick = () => run(async () => {
+      const data = await api(`/storage/v1/object/authenticated/files/${session.user.id}/${encodeURIComponent(f.name)}`, { token: await token(), blob: true });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(data);
+      a.download = f.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    });
+    li.append(s, b);
+    ul.append(li);
+  }
+}
+
+async function run(work) {
+  const buttons = document.querySelectorAll("button");
+  buttons.forEach((b) => (b.disabled = true));
+  say("Подожди…");
+  try { await work(); if ($("msg").textContent === "Подожди…") say(""); }
+  catch (e) { say("Не получилось: " + e.message); }
+  finally { document.querySelectorAll("button").forEach((b) => (b.disabled = false)); }
+}
+
+$("auth").onsubmit = (ev) => {
+  ev.preventDefault();
+  const signup = ev.submitter?.value === "signup";
+  const body = { email: $("email").value.trim(), password: $("pass").value };
+  const nick = $("newnick").value.trim();
+  if (signup) {
+    if (nick.length < 2) return say("Придумай ник от 2 знаков");
+    body.data = { nick };
+  }
+  run(async () => {
+    const s = await api(signup ? "/auth/v1/signup" : "/auth/v1/token?grant_type=password", { method: "POST", body: JSON.stringify(body) });
+    if (!s.access_token) throw new Error("подтверди почту и нажми «Войти»");
+    s.expires_at ||= Date.now() / 1000 + s.expires_in;
+    keep(s);
+    $("auth").reset();
+    show();
+    await list();
+  });
+};
+
+$("nickform").onsubmit = (ev) => {
+  ev.preventDefault();
+  const nick = $("nick").value.trim();
+  if (nick.length < 2) return say("Ник от 2 знаков");
+  run(async () => {
+    const user = await api("/auth/v1/user", { method: "PUT", token: await token(), body: JSON.stringify({ data: { nick } }) });
+    keep({ ...session, user });
+    show();
+    say("Ник сохранён");
+  });
+};
+
+$("upload").onchange = () => {
+  const f = $("upload").files[0];
+  $("upload").value = "";
+  if (!f) return;
+  if (!f.name.toLowerCase().endsWith(".sba")) return say("Нужен файл .sba");
+  run(async () => {
+    await api(`/storage/v1/object/files/${session.user.id}/${encodeURIComponent(f.name)}`, { method: "POST", token: await token(), body: f, type: "application/octet-stream" });
+    await list();
+    say("Файл загружен");
+  });
+};
+
+$("out").onclick = () => { keep(null); show(); say(""); };
+
+show();
+if (session) run(async () => {
+  const user = await api("/auth/v1/user", { token: await token() }); // ник мог поменяться в лаунчере
+  keep({ ...session, user });
+  show();
+  await list();
+});
+</script>
+</body>
+</html>
