@@ -14,9 +14,9 @@ body { margin:0; padding:20px 16px 40px; background:var(--bg); color:var(--cream
 /* Как в лаунчере: профиль | друзья | доска. На узком экране колонки переключаются кнопками. */
 body:has(#home:not([hidden])) main.wrap { max-width:1040px; grid-template-columns:minmax(0,1fr); }
 #home { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); }
-#nav { display:flex; gap:8px; }
-#nav button { flex:1; padding:0 6px; }
-#nav button.on { background:var(--tan); border-color:var(--tan); color:var(--ink); }
+#nav, #unav { display:flex; gap:8px; }
+#nav button, #unav button { flex:1; padding:0 6px; }
+#nav button.on, #unav button.on { background:var(--tan); border-color:var(--tan); color:var(--ink); }
 .col { display:none; min-width:0; }
 .col.on { display:grid; }
 .col > .card { grid-template-columns:minmax(0,1fr); align-content:start; }
@@ -24,9 +24,10 @@ body:has(#home:not([hidden])) main.wrap { max-width:1040px; grid-template-column
 #boardcol .posts { min-height:220px; max-height:55vh; align-content:start; }
 #me .info { grid-template-columns:minmax(0,1fr); }
 @media (min-width:760px) {
-  #nav { display:none; }
-  #cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr); gap:12px; }
+  #nav, #unav { display:none; }
+  #cols, #ucols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr); gap:12px; }
   .col { display:grid; }
+  #uwrap:not(.solo) { max-width:1040px; }
 }
 .wrap { max-width:420px; margin:0 auto; display:grid; gap:14px; }
 a { color:var(--tan-hi); }
@@ -43,10 +44,18 @@ button:disabled { opacity:.5; }
 .badges img { width:24px; height:24px; object-fit:contain; display:block; }
 #bicon img { width:110px; height:110px; object-fit:contain; }
 #uhead { display:flex; align-items:center; gap:12px; }
-#feed { height:240px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; }
+#feed { height:50vh; min-height:200px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; }
 #feed p { margin:0; max-width:80%; align-self:flex-start; background:var(--panel-2); border-radius:14px; padding:7px 12px; overflow-wrap:anywhere; white-space:pre-wrap; }
 #feed p.mine { align-self:flex-end; background:#4A3024; }
-#uclose { margin-top:10px; }
+/* Чужой профиль открывается во весь экран и выглядит так же, как свой. */
+#user { width:100%; max-width:100%; height:100%; max-height:100%; margin:0; padding:20px 16px 40px; border:0; border-radius:0; background:var(--bg); }
+#uwrap { width:100%; max-width:420px; margin:0 auto; display:grid; gap:14px; grid-template-columns:minmax(0,1fr); }
+#uwrap.solo { max-width:420px; }
+#uwrap.solo #ucols { display:block; }
+#uclose { justify-self:start; border:0; padding:0 10px; margin-left:-10px; min-height:32px; color:var(--tan-hi); }
+#uposts { min-height:220px; max-height:55vh; }
+#uerr:empty { display:none; }
+#ufriends:empty::after { content:"Пока никого."; color:var(--muted); }
 #friends .who { cursor:pointer; }
 .badges button { min-height:36px; min-width:36px; padding:0 4px; border:0; font-size:20px; }
 .name { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
@@ -65,6 +74,9 @@ dialog::backdrop { background:rgba(0,0,0,.7); }
 #crop { display:block; width:100%; border-radius:16px; touch-action:none; cursor:grab; }
 dialog > * + * { margin-top:10px; }
 dialog > button, #uacts button { width:100%; }
+#uacts { display:grid; gap:8px; }
+#uacts:empty { display:none; }
+#uboard, #chat { display:grid; gap:10px; min-width:0; grid-template-columns:minmax(0,1fr); }
 .row input { flex:1; min-width:0; }
 #utabs { display:flex; gap:8px; }
 #utabs button { flex:1; }
@@ -74,7 +86,7 @@ dialog > button, #uacts button { width:100%; }
 .post small { display:flex; justify-content:space-between; gap:8px; }
 .post button { min-height:24px; padding:0 8px; border:0; font-size:13px; color:var(--muted); }
 #ufriends { display:flex; flex-wrap:wrap; gap:6px; }
-#ufriends button { min-height:36px; font-size:14px; }
+#ufriends button { min-height:40px; font-size:14px; }
 select { width:100%; min-height:50px; padding:0 14px; border-radius:14px; border:1px solid var(--line); background:var(--panel-2); color:var(--cream); font:inherit; }
 #blist li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; border-top:1px solid var(--line); padding-top:10px; }
 #blist li div { display:flex; align-items:center; gap:8px; }
@@ -200,21 +212,40 @@ input[type=file] { display:none; }
   <button id="bclose">Ок</button>
 </dialog>
 <dialog id="user">
-  <div id="uhead"><div class="ava" id="uava"></div><div><div class="name"><b id="uname"></b><div class="badges" id="ubadges"></div></div><small id="uhandle"></small></div></div>
-  <p id="uabout" class="muted"></p>
-  <div id="uacts"></div>
-  <div id="ufriends"></div>
-  <div id="utabs" hidden><button type="button" id="tboard">Доска</button><button type="button" id="tchat">Чат</button></div>
-  <div id="uboard" hidden>
-    <div class="posts" id="uposts"></div>
-    <form id="upostform" class="row"><input id="uposttext" placeholder="Написать" maxlength="300" autocomplete="off"><button class="main">→</button></form>
+  <div id="uwrap">
+    <button type="button" id="uclose">← Назад</button>
+    <p id="uerr" class="muted"></p>
+    <nav id="unav">
+      <button type="button" data-col="ume">Профиль</button>
+      <button type="button" data-col="upals">Друзья</button>
+      <button type="button" data-col="uside">Доска</button>
+    </nav>
+    <div id="ucols">
+      <section id="ume" class="col">
+        <div class="card">
+          <div class="me"><div class="ava" id="uava"></div><div><div class="name"><b id="uname"></b><div class="badges" id="ubadges"></div></div><small id="uhandle"></small></div></div>
+          <div class="info"><div style="grid-column:1/-1"><small>Описание</small><span id="uabout"></span></div></div>
+          <div id="uacts"></div>
+        </div>
+      </section>
+      <section id="upals" class="col">
+        <div class="card"><b>Друзья</b><div id="ufriends"></div></div>
+      </section>
+      <section id="uside" class="col">
+        <div class="card">
+          <div id="utabs" hidden><button type="button" id="tboard">Доска</button><button type="button" id="tchat">Чат</button></div>
+          <div id="uboard">
+            <div class="posts" id="uposts"></div>
+            <form id="upostform" class="row"><input id="uposttext" placeholder="Написать" maxlength="300" autocomplete="off"><button class="main">→</button></form>
+          </div>
+          <div id="chat" hidden>
+            <div id="feed"></div>
+            <form id="sendform" class="row"><input id="text" placeholder="Сообщение" maxlength="500" autocomplete="off"><button class="main">→</button></form>
+          </div>
+        </div>
+      </section>
+    </div>
   </div>
-  <div id="chat" hidden>
-    <div id="feed"></div>
-    <form id="sendform" class="row"><input id="text" placeholder="Сообщение" maxlength="500" autocomplete="off"><button class="main">→</button></form>
-  </div>
-  <p id="uerr" class="muted"></p>
-  <button id="uclose">Закрыть</button>
 </dialog>
 <dialog id="editor">
   <canvas id="crop" width="256" height="256"></canvas>
@@ -374,7 +405,7 @@ $("nickform").onsubmit = (ev) => {
 $("ava").onclick = () => $("avafile").click();
 for (const b of document.querySelectorAll("#nav button")) b.onclick = () => {
   for (const x of document.querySelectorAll("#nav button")) x.className = x === b ? "on" : "";
-  for (const c of document.querySelectorAll(".col")) c.classList.toggle("on", c.id === b.dataset.col);
+  for (const c of document.querySelectorAll("#cols .col")) c.classList.toggle("on", c.id === b.dataset.col);
 };
 $("opts").onclick = () => {
   $("settings").hidden = !$("settings").hidden;
@@ -533,13 +564,14 @@ let who = null, last_ = 0, timer = 0, loading = false;
 async function openUser(name) {
   const [p] = await rpc("view_profile", { p_username: name }, await token());
   if (!p) throw new Error("нет такого юзернейма");
+  const other = who !== p.username || !$("user").open;
   who = p.username;
   clearTimeout(timer);
   $("uava").style.backgroundImage = Number(p.avatar) ? `url("${URL_}/storage/v1/object/public/avatars/${p.id}?v=${p.avatar}")` : "";
   $("uava").textContent = Number(p.avatar) ? "" : (p.nick || p.username).slice(0, 1).toUpperCase();
   $("uname").textContent = p.nick || p.username;
   $("uhandle").textContent = "@" + p.username;
-  $("uabout").textContent = p.about;
+  $("uabout").textContent = p.about || "Пусто";
   $("ubadges").replaceChildren(...p.badges.map(badge));
   $("uerr").textContent = "";
   const button = (text, fn) => {
@@ -561,7 +593,10 @@ async function openUser(name) {
   $("uacts").replaceChildren(...(acts[p.state] || []));
   const pals = p.state === "friend" || p.state === "self";
   $("utabs").hidden = p.state !== "friend";
-  $("uboard").hidden = !pals;
+  $("uboard").hidden = false;
+  $("unav").hidden = $("upals").hidden = $("uside").hidden = !pals;
+  $("uwrap").className = pals ? "" : "solo";
+  if (other || !pals) column("ume");
   $("upostform").hidden = p.state !== "self";
   $("chat").hidden = true;
   $("tboard").className = "on";
@@ -572,6 +607,7 @@ async function openUser(name) {
   last_ = 0;
   loading = false;
   if (!$("user").open) $("user").showModal();
+  if (other) $("user").scrollTop = 0;
   if (pals) {
     await board($("uposts"), p.username);
     const list = await rpc("friends_of", { p_username: p.username }, await token());
@@ -583,6 +619,16 @@ async function openUser(name) {
     }));
   }
 }
+
+function column(id) {
+  for (const b of document.querySelectorAll("#unav button")) b.className = b.dataset.col === id ? "on" : "";
+  for (const c of document.querySelectorAll("#ucols .col")) c.classList.toggle("on", c.id === id);
+}
+for (const b of document.querySelectorAll("#unav button")) b.onclick = () => {
+  column(b.dataset.col);
+  if (b.dataset.col === "uside" && !$("chat").hidden) $("feed").scrollTop = $("feed").scrollHeight;
+  if (b.dataset.col === "uside") $("uposts").scrollTop = $("uposts").scrollHeight;
+};
 
 /* Доска профиля. */
 async function board(box, name) {
