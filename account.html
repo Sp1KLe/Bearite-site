@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Аккаунт Bearite</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Golos+Text:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Golos+Text:wght@400;500;600&family=Baloo+2:wght@800&display=swap">
 <style>
 :root { color-scheme: dark; --bg:#15100D; --panel:#201611; --panel-2:#2A1F18; --line:#3A2C23; --cream:#F4E3CB; --muted:#BBA28B; --tan:#CC9A70; --tan-hi:#E2B48A; --ink:#1A110C; }
 * { box-sizing: border-box; }
@@ -19,9 +19,18 @@ button, .file { min-height:50px; border-radius:14px; border:1px solid var(--line
 button.main { background:var(--tan); border-color:var(--tan); color:var(--ink); }
 button.main:hover { background:var(--tan-hi); }
 button:disabled { opacity:.5; }
-.me { display:flex; align-items:center; gap:14px; }
-.ava { width:56px; height:56px; flex:none; border-radius:18px; background:var(--tan); color:var(--ink); display:grid; place-items:center; font:700 24px Unbounded,system-ui,sans-serif; }
-.me b { display:block; font-size:18px; overflow-wrap:anywhere; }
+/* Профиль в стиле игры: голубые лучи, белые буквы с обводкой, оранжевая рамка. */
+.profile { border-radius:20px; padding:18px; color:#fff; font-family:"Baloo 2",system-ui,sans-serif; font-weight:800; line-height:1.25;
+  background:repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,.16) 0 10deg, transparent 10deg 20deg), #3a93bc;
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; paint-order:stroke fill; -webkit-text-stroke:4px #0e2433; }
+.profile h2 { grid-column:1/-1; margin:0; font-size:36px; }
+.profile h2 small { font-size:15px; color:#ffb23e; margin-left:10px; }
+.profile small { display:block; color:#ddf3ff; font-size:13px; }
+.profile b { display:block; font-size:18px; overflow-wrap:anywhere; margin-bottom:8px; }
+.ava { width:112px; height:112px; margin:0 auto 6px; border-radius:16px; border:6px solid #ffb23e; box-shadow:0 0 0 3px #0e2433; display:grid; place-items:center; font-size:54px; }
+.who { text-align:center; min-width:0; }
+.about { grid-column:1/-1; border:2px solid #fff; border-radius:12px; padding:10px 12px; background:rgba(48,74,92,.45); min-height:90px; overflow-wrap:anywhere; white-space:pre-wrap; }
+textarea { width:100%; min-height:80px; padding:12px 14px; border-radius:14px; border:1px solid var(--line); background:var(--panel-2); color:var(--cream); font:inherit; resize:vertical; }
 small, .muted { color:var(--muted); overflow-wrap:anywhere; }
 ul { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
 li { display:flex; align-items:center; justify-content:space-between; gap:12px; }
@@ -46,13 +55,20 @@ input[type=file] { display:none; }
   </form>
 
   <div id="home" class="wrap" hidden>
-    <div class="card">
-      <div class="me"><div class="ava" id="ava"></div><div><b id="name"></b><small id="mail"></small></div></div>
-      <form id="nickform" class="card" style="padding:0;border:0">
-        <input id="nick" placeholder="Ник" minlength="2" maxlength="24" required>
-        <button>Сохранить ник</button>
-      </form>
+    <div class="profile">
+      <h2>профиль<small>super bear adventure</small></h2>
+      <div class="who"><div class="ava" id="ava"></div><b id="name"></b></div>
+      <div>
+        <small>почта:</small><b id="mail"></b>
+        <small>аккаунт создан:</small><b id="created"></b>
+      </div>
+      <div class="about"><small>описание</small><span id="about"></span></div>
     </div>
+    <form id="nickform" class="card">
+      <input id="nick" placeholder="Ник" minlength="2" maxlength="24" required>
+      <textarea id="abouttext" placeholder="Описание" maxlength="200"></textarea>
+      <button class="main">Сохранить</button>
+    </form>
     <div class="card">
       <b>Сохранения в облаке</b>
       <ul id="files"></ul>
@@ -109,11 +125,14 @@ function show() {
   if (!session) return;
   const u = session.user;
   const nick = u.user_metadata?.nick || "";
-  const name = nick || u.email.split("@")[0];
-  $("ava").textContent = name.slice(0, 1).toUpperCase();
-  $("name").textContent = name;
+  const about = u.user_metadata?.about || "";
+  $("ava").textContent = nick.slice(0, 1).toUpperCase() || "?";
+  $("name").textContent = nick || "без ника";
   $("mail").textContent = u.email;
+  $("created").textContent = (u.created_at || "").slice(0, 10).replaceAll("-", ".");
+  $("about").textContent = about || "пусто...";
   $("nick").value = nick;
+  $("abouttext").value = about;
 }
 
 async function list() {
@@ -172,10 +191,10 @@ $("nickform").onsubmit = (ev) => {
   const nick = $("nick").value.trim();
   if (nick.length < 2) return say("Ник от 2 знаков");
   run(async () => {
-    const user = await api("/auth/v1/user", { method: "PUT", token: await token(), body: JSON.stringify({ data: { nick } }) });
+    const user = await api("/auth/v1/user", { method: "PUT", token: await token(), body: JSON.stringify({ data: { nick, about: $("abouttext").value.trim() } }) });
     keep({ ...session, user });
     show();
-    say("Ник сохранён");
+    say("Сохранено");
   });
 };
 
