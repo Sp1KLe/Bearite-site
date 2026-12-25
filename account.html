@@ -27,7 +27,6 @@ body:has(#home:not([hidden])) main.wrap { max-width:1040px; grid-template-column
   #nav, #unav { display:none; }
   #cols, #ucols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr); gap:12px; }
   .col { display:grid; }
-  #uwrap:not(.solo) { max-width:1040px; }
 }
 .wrap { max-width:420px; margin:0 auto; display:grid; gap:14px; }
 a { color:var(--tan-hi); }
@@ -49,8 +48,7 @@ button:disabled { opacity:.5; }
 #feed p.mine { align-self:flex-end; background:#4A3024; }
 /* Чужой профиль открывается во весь экран и выглядит так же, как свой. */
 #user { width:100%; max-width:100%; height:100%; max-height:100%; margin:0; padding:20px 16px 40px; border:0; border-radius:0; background:var(--bg); }
-#uwrap { width:100%; max-width:420px; margin:0 auto; display:grid; gap:14px; grid-template-columns:minmax(0,1fr); }
-#uwrap.solo { max-width:420px; }
+#uwrap { width:100%; max-width:1040px; margin:0 auto; display:grid; gap:14px; grid-template-columns:minmax(0,1fr); }
 #uwrap.solo #ucols { display:block; }
 #uclose { justify-self:start; border:0; padding:0 10px; margin-left:-10px; min-height:32px; color:var(--tan-hi); }
 #uposts { min-height:220px; max-height:55vh; }
@@ -85,8 +83,11 @@ dialog > button, #uacts button { width:100%; }
 .post { background:var(--panel-2); border-radius:14px; padding:8px 12px; overflow-wrap:anywhere; white-space:pre-wrap; }
 .post small { display:flex; justify-content:space-between; gap:8px; }
 .post button { min-height:24px; padding:0 8px; border:0; font-size:13px; color:var(--muted); }
-#ufriends { display:flex; flex-wrap:wrap; gap:6px; }
-#ufriends button { min-height:40px; font-size:14px; }
+#ufriends { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+.tile { display:flex; align-items:center; gap:12px; padding:10px; background:var(--panel-2); border-radius:14px; cursor:pointer; overflow-wrap:anywhere; }
+.tile .ava { width:48px; height:48px; border-radius:14px; font-size:20px; }
+.tile > div:last-child { min-width:0; }
+.tile small { display:block; }
 select { width:100%; min-height:50px; padding:0 14px; border-radius:14px; border:1px solid var(--line); background:var(--panel-2); color:var(--cream); font:inherit; }
 #blist li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; border-top:1px solid var(--line); padding-top:10px; }
 #blist li div { display:flex; align-items:center; gap:8px; }
@@ -612,12 +613,24 @@ async function openUser(name) {
     await board($("uposts"), p.username);
     const list = await rpc("friends_of", { p_username: p.username }, await token());
     if (who !== p.username) return;
-    $("ufriends").replaceChildren(...list.map((f) => {
-      const b = Object.assign(document.createElement("button"), { type: "button", textContent: f.nick || f.username });
-      b.onclick = () => run(() => openUser(f.username));
-      return b;
-    }));
+    $("ufriends").replaceChildren(...list.map(tile));
   }
+}
+
+/* Плитка друга: аватарка, ник, бейджи, юзернейм. */
+function tile(f) {
+  const make = (tag, props) => Object.assign(document.createElement(tag), props);
+  const box = make("div", { className: "tile", tabIndex: 0 }), pic = make("div", { className: "ava" }), text = make("div");
+  if (Number(f.avatar)) pic.style.backgroundImage = `url("${URL_}/storage/v1/object/public/avatars/${f.id}?v=${f.avatar}")`;
+  else pic.textContent = (f.nick || f.username).slice(0, 1).toUpperCase();
+  const line = make("div", { className: "name" }), icons = make("div", { className: "badges" });
+  icons.append(...(f.badges || []).map(badge));
+  line.append(make("b", { textContent: f.nick || f.username }), icons);
+  text.append(line, make("small", { textContent: "@" + f.username }));
+  box.append(pic, text);
+  box.onclick = (e) => { if (!e.target.closest("button")) run(() => openUser(f.username)); };
+  box.onkeydown = (e) => { if (e.key === "Enter" && e.target === box) box.click(); };
+  return box;
 }
 
 function column(id) {
