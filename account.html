@@ -83,6 +83,8 @@ dialog > button, #uacts button { width:100%; }
 .post { background:var(--panel-2); border-radius:14px; padding:8px 12px; overflow-wrap:anywhere; white-space:pre-wrap; }
 .post small { display:flex; justify-content:space-between; gap:8px; }
 .post button { min-height:24px; padding:0 8px; border:0; font-size:13px; color:var(--muted); }
+[data-u] { position:relative; }
+[data-u].on::after { content:""; position:absolute; right:-3px; bottom:-3px; width:14px; height:14px; border-radius:50%; background:#3ddc84; border:2px solid var(--panel-2); box-sizing:border-box; }
 #ufriends { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
 .tile { display:flex; align-items:center; gap:12px; padding:10px; background:var(--panel-2); border-radius:14px; cursor:pointer; overflow-wrap:anywhere; }
 .tile .ava { width:48px; height:48px; border-radius:14px; font-size:20px; }
@@ -311,6 +313,7 @@ function show() {
   $("ava").textContent = pic ? "" : nick.slice(0, 1).toUpperCase() || "?";
   $("name").textContent = nick || "Без ника";
   $("handle").textContent = handle ? "@" + handle : "Юзернейм не выбран";
+  $("ava").dataset.u = handle;
   $("username").value = handle;
   $("created").textContent = (u.created_at || "").slice(0, 10).split("-").reverse().join(".");
   $("about").textContent = about || "Пусто";
@@ -324,6 +327,18 @@ function show() {
 const rpc = (name, args, t) => api("/rest/v1/rpc/" + name, { method: "POST", token: t, body: JSON.stringify(args) });
 const USERNAME = /^[a-z0-9_]{3,20}$/;
 const USERNAME_HELP = "Юзернейм: 3–20 знаков, латиница, цифры и _";
+
+/* Значок «в сети»: раз в 30 секунд отмечаемся и красим точки на аватарках. */
+let online = new Set();
+function paint() {
+  for (const e of document.querySelectorAll("[data-u]")) e.classList.toggle("on", online.has(e.dataset.u));
+}
+async function ping() {
+  if (!session || document.hidden) return;
+  try { online = new Set(await rpc("ping", {}, await token())); paint(); } catch {}
+}
+setInterval(ping, 30000);
+document.addEventListener("visibilitychange", ping);
 
 async function loadProfile() {
   const rows = await rpc("my_profile", {}, await token());
@@ -537,6 +552,7 @@ async function friends() {
     if (part.length) ul.append(make("li", { className: "head", textContent: title }));
     for (const f of part) {
       const li = make("li"), pic = make("div", { className: "pic" }), text = make("div"), acts = make("div", { className: "acts" });
+      pic.dataset.u = f.username;
       if (Number(f.avatar)) pic.style.backgroundImage = `url("${URL_}/storage/v1/object/public/avatars/${f.id}?v=${f.avatar}")`;
       else pic.textContent = (f.nick || f.username).slice(0, 1).toUpperCase();
       const line = make("div", { className: "name" }), icons = make("div", { className: "badges" });
@@ -553,6 +569,7 @@ async function friends() {
       ul.append(li);
     }
   }
+  paint();
 }
 $("addfriend").onsubmit = (ev) => {
   ev.preventDefault();
@@ -571,6 +588,8 @@ async function openUser(name) {
   $("uava").style.backgroundImage = Number(p.avatar) ? `url("${URL_}/storage/v1/object/public/avatars/${p.id}?v=${p.avatar}")` : "";
   $("uava").textContent = Number(p.avatar) ? "" : (p.nick || p.username).slice(0, 1).toUpperCase();
   $("uname").textContent = p.nick || p.username;
+  $("uava").dataset.u = p.username;
+  paint();
   $("uhandle").textContent = "@" + p.username;
   $("uabout").textContent = p.about || "Пусто";
   $("ubadges").replaceChildren(...p.badges.map(badge));
@@ -614,6 +633,7 @@ async function openUser(name) {
     const list = await rpc("friends_of", { p_username: p.username }, await token());
     if (who !== p.username) return;
     $("ufriends").replaceChildren(...list.map(tile));
+    paint();
   }
 }
 
@@ -623,6 +643,7 @@ function tile(f) {
   const box = make("div", { className: "tile", tabIndex: 0 }), pic = make("div", { className: "ava" }), text = make("div");
   if (Number(f.avatar)) pic.style.backgroundImage = `url("${URL_}/storage/v1/object/public/avatars/${f.id}?v=${f.avatar}")`;
   else pic.textContent = (f.nick || f.username).slice(0, 1).toUpperCase();
+  pic.dataset.u = f.username;
   const line = make("div", { className: "name" }), icons = make("div", { className: "badges" });
   icons.append(...(f.badges || []).map(badge));
   line.append(make("b", { textContent: f.nick || f.username }), icons);
@@ -917,6 +938,7 @@ if (session) run(async () => {
   show();
   await loadBadges();
   await loadProfile();
+  await ping();
   await list();
   await friends();
   await myBoard();
